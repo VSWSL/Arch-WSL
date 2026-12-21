@@ -16,13 +16,12 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2022
     timeout-minutes: 45
     strategy:
       # Let every configuration finish, so one failure does not hide another.
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-latest]
         platform: [x64]
         target: [debug, release]
 
@@ -89,6 +88,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ArchWSL-Appx-${{ matrix.os }}-${{ matrix.platform }}-${{ matrix.target }}
+          name: ArchWSL-Appx-${{ matrix.platform }}-${{ matrix.target }}
           path: AppPackages/ArchWSL-Appx/ArchWSL-Appx_*/ArchWSL-Appx_*.*
           if-no-files-found: error
