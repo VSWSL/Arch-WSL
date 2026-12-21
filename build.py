@@ -25,7 +25,7 @@ CLEAN_FILES = [
 
 
 def find_msbuild():
-    """Find MSBuild in the newest Visual Studio that has the C++ tools."""
+    """Find MSBuild in Visual Studio 2022, the last one with v143 tools for UWP."""
     program_files = os.environ.get("ProgramFiles(x86)") or os.environ["ProgramFiles"]
     vswhere = os.path.join(
         program_files, "Microsoft Visual Studio", "Installer", "vswhere.exe"
@@ -35,6 +35,7 @@ def find_msbuild():
             [
                 vswhere,
                 "-latest",
+                "-version", "[17.0,18.0)",
                 "-products", "*",
                 "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                 "-find", "MSBuild\\Current\\Bin\\MSBuild.exe",
@@ -50,7 +51,7 @@ def find_msbuild():
         return msbuild
 
     sys.exit(
-        "MSBuild was not found. Install Visual Studio with the "
+        "MSBuild was not found. Install Visual Studio 2022 with the "
         "'Desktop development with C++' and 'Universal Windows Platform "
         "development' workloads."
     )

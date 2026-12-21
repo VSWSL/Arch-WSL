@@ -57,7 +57,7 @@
 
 ## FAQ
 
-Some answers only apply to installations made from release 1.2.1 or older. Reinstalling the app does not change an installation that already exists.
+Some answers only apply to older installations, which are those made with a version before 1.4.0. Updating the app does not change an installation that already exists.
 
 ### WSL 2 requires an update to its kernel component (0x800701bc)
 
@@ -89,11 +89,7 @@ On older installations run `sudo pacman -S glibc` first, because the files for o
 
 ### Graphical apps cannot open a display
 
-Run `wsl --update` in PowerShell, then `wsl --shutdown`, and start Arch again. If older installations still have the problem, link the display socket back into place and restart once more:
-
-```sh
-echo 'L+ /tmp/.X11-unix - - - - /mnt/wslg/.X11-unix' | sudo tee /etc/tmpfiles.d/wslg.conf
-```
+Run `wsl --update` in PowerShell, then `wsl --shutdown`, and start Arch again.
 
 ### The network stops working after systemd-networkd starts
 
