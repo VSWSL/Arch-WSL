@@ -1,76 +1,107 @@
 import os
-import sys
 import shutil
+import subprocess
+import sys
 
-PROGRAM_FILES = os.environ["ProgramFiles"]
-VISUAL_STUDIO_INSTALLED_VERSION = 2022
-VISUAL_STUDIO_INSTALLED_VARIANT = ["Community", "Professional", "Enterprise"]
+NAME = "ArchWSL"
+PROJECT_SOLUTION_PATH = os.path.join(os.path.curdir, NAME + ".sln")
 
-MS_BUILD_PATH = '{}\\Microsoft Visual Studio\\{}\\{}\\MSBuild\\Current\\Bin\\MSBuild.exe'
+CLEAN_DIRS = [
+    NAME + "\\x64",
+    NAME + "\\ARM64",
+    NAME + "-Appx\\x64",
+    NAME + "-Appx\\ARM64",
+    NAME + "-Appx\\BundleArtifacts",
+    "x64\\Debug",
+    "x64\\Release",
+    "AppPackages",
+]
 
-for variant in VISUAL_STUDIO_INSTALLED_VARIANT:
-    if os.path.exists(
-        MS_BUILD_PATH.format(
-            PROGRAM_FILES, VISUAL_STUDIO_INSTALLED_VERSION, variant
-        )
-    ):
-        MS_BUILD_PATH = MS_BUILD_PATH.format(
-            PROGRAM_FILES, VISUAL_STUDIO_INSTALLED_VERSION, variant
-        )
-        break
+CLEAN_FILES = [
+    NAME + "-Appx\\" + NAME + "-Appx.vcxproj.user",
+    NAME + "\\" + NAME + ".vcxproj.user",
+    NAME + "\\MSG00409.bin",
+]
 
-PROJECT_SOLUTION_PATH = os.path.join(os.path.curdir, 'ArchWSL.sln')
-MS_BUILD_TARGET = "Build"
-MS_BUILD_CONFIG = "Debug"
-MS_BUILD_PLATFORM = "x64"
 
-if len(sys.argv) > 1:
-    for i in range(1, len(sys.argv)):
-        if sys.argv[i].startswith("--target="):
-            MS_BUILD_TARGET = sys.argv[i].split("=")[1].capitalize()
-            if MS_BUILD_TARGET == "Clean":
-                break
-        elif sys.argv[i].startswith("--config="):
-            MS_BUILD_CONFIG = sys.argv[i].split("=")[1].capitalize()
-        elif sys.argv[i].startswith("--platform="):
-            MS_BUILD_PLATFORM = sys.argv[i].split("=")[1]
+def find_msbuild():
+    """Find MSBuild in Visual Studio 2022, the last one with v143 tools for UWP."""
+    program_files = os.environ.get("ProgramFiles(x86)") or os.environ["ProgramFiles"]
+    vswhere = os.path.join(
+        program_files, "Microsoft Visual Studio", "Installer", "vswhere.exe"
+    )
+    if os.path.exists(vswhere):
+        found = subprocess.run(
+            [
+                vswhere,
+                "-latest",
+                "-version", "[17.0,18.0)",
+                "-products", "*",
+                "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                "-find", "MSBuild\\Current\\Bin\\MSBuild.exe",
+            ],
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        if found:
+            return found[0]
 
-BUILD_COMMAND = "\"{}\" {} /t:{} /m /nr:true /p:Configuration={};Platform={}"
+    msbuild = shutil.which("MSBuild")
+    if msbuild:
+        return msbuild
 
-BUILD_COMMAND = BUILD_COMMAND.format(
-    MS_BUILD_PATH,
-    PROJECT_SOLUTION_PATH,
-    MS_BUILD_TARGET,
-    MS_BUILD_CONFIG,
-    MS_BUILD_PLATFORM
-)
+    sys.exit(
+        "MSBuild was not found. Install Visual Studio 2022 with the "
+        "'Desktop development with C++' and 'Universal Windows Platform "
+        "development' workloads."
+    )
 
-exitCode = os.system(BUILD_COMMAND)
 
-if (MS_BUILD_TARGET == "Clean"):
-    cleanDirs = [
-        "ArchWSL\\x64",
-        "ArchWSL\\ARM64",
-        "ArchWSL-Appx\\x64",
-        "ArchWSL-Appx\\ARM64",
-        "ArchWSL-Appx\\BundleArtifacts",
-        "x64\\Debug",
-        "x64\\Release",
-        "AppPackages"
+def main():
+    target = "Build"
+    config = "Debug"
+    platform = "x64"
+    thumbprint = None
+
+    for arg in sys.argv[1:]:
+        name, _, value = arg.partition("=")
+        if name == "--target":
+            target = value.capitalize()
+        elif name == "--config":
+            config = value.capitalize()
+        elif name == "--platform":
+            platform = value
+        elif name == "--thumbprint":
+            thumbprint = value
+        else:
+            sys.exit("Unknown argument: " + arg)
+
+    command = [
+        find_msbuild(),
+        PROJECT_SOLUTION_PATH,
+        "/t:" + target,
+        "/m",
+        "/nr:true",
+        "/p:Configuration=" + config,
+        "/p:Platform=" + platform,
     ]
+    if thumbprint:
+        command.append("/p:PackageCertificateThumbprint=" + thumbprint)
 
-    cleanFiles = [
-        "ArchWSL-Appx\\ArchWSL-Appx.vcxproj.user",
-        "ArchWSL\\ArchWSL.vcxproj.user",
-        "ArchWSL\\MSG00409.bin",
-    ]
+    print(" ".join(command), flush=True)
+    exit_code = subprocess.call(command)
 
-    for cleanDir in cleanDirs:
-        if os.path.exists(cleanDir):
-            shutil.rmtree(cleanDir)
+    if target == "Clean":
+        for clean_dir in CLEAN_DIRS:
+            if os.path.exists(clean_dir):
+                shutil.rmtree(clean_dir)
 
-    for cleanFile in cleanFiles:
-        if os.path.exists(cleanFile):
-            os.remove(cleanFile)
+        for clean_file in CLEAN_FILES:
+            if os.path.exists(clean_file):
+                os.remove(clean_file)
 
-sys.exit(exitCode)
+    return exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

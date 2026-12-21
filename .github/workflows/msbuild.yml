@@ -7,71 +7,87 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
-env:
-  # Path to the solution file relative to the root of the project.
-  SOLUTION_FILE_PATH: .
-  APPX_CERTIFICATE_PASSWORD: ${{ secrets.APPX_CERTIFICATE_PASSWORD }}
-
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 45
     strategy:
+      # Let every configuration finish, so one failure does not hide another.
+      fail-fast: false
       matrix:
-        platform: [arm64, x64]
+        platform: [x64]
         target: [debug, release]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@v2
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Convert x64 to amd64
-        id: convert_x64
+      # The rootfs releases are x64 only and call that architecture amd64.
+      - name: Download rootfs
+        shell: pwsh
+        env:
+          ROOTFS_URL: https://github.com/VSWSL/Arch-WSL-RootFS/releases/latest/download/rootfs.amd64.tar.gz
         run: |
-          if ("${{ matrix.platform }}" -eq "x64") {
-              "platform=amd64" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          } else {
-              "platform=${{ matrix.platform }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $dir = '${{ matrix.platform }}'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          curl.exe --fail --location --silent --show-error --retry 5 --retry-all-errors --output "$dir/rootfs.tar.gz" $env:ROOTFS_URL
+          if ($LASTEXITCODE -ne 0) { throw "Could not download $env:ROOTFS_URL" }
+
+      # Sign with the repository's test certificate when it is available and
+      # usable. Pull requests from forks never see the secret, so they get a
+      # certificate that lives only as long as this job.
+      - name: Set up signing certificate
+        id: certificate
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.APPX_TEST_CERTIFICATE }}
+          PFX_PASSWORD: ${{ secrets.APPX_CERTIFICATE_PASSWORD }}
+        run: |
+          $publisher = ([xml](Get-Content 'ArchWSL-Appx/MyDistro.appxmanifest' -Raw)).Package.Identity.Publisher
+          $store = 'Cert:\CurrentUser\My'
+          $cert = $null
+          $problem = 'no certificate secret is available to this run'
+          if ($env:PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            try {
+              [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+              $import = @{ FilePath = $pfx; CertStoreLocation = $store }
+              if ($env:PFX_PASSWORD) { $import.Password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force }
+              $cert = Import-PfxCertificate @import | Where-Object HasPrivateKey | Select-Object -First 1
+              if ($cert.NotAfter -lt (Get-Date)) {
+                $problem = "the certificate expired on $($cert.NotAfter.ToString('yyyy-MM-dd'))"
+                $cert = $null
+              } elseif ($cert.Subject -ne $publisher) {
+                $problem = 'the certificate subject does not match the manifest publisher'
+                $cert = $null
+              }
+            } catch {
+              $problem = "the certificate could not be imported ($($_.Exception.Message))"
+              $cert = $null
+            } finally {
+              Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+            }
           }
-
-      - uses: suisei-cn/actions-download-file@v1.6.0
-        id: downloadfile # Remember to give an ID if you need the output filename
-        name: Download rootfs
-        with:
-          url: https://github.com/VSWSL/Arch-WSL-RootFS/releases/latest/download/rootfs.${{ steps.convert_x64.outputs.platform }}.tar.gz
-          target: ${{ matrix.platform }}
-          filename: rootfs.tar.gz
-
-      - name: Write file from base64 string
-        id: write_file
-        uses: timheuer/base64-to-file@v1
-        with:
-          fileName: "ArchWSL-Appx-Test.pfx"
-          encodedString: ${{ secrets.APPX_TEST_CERTIFICATE }}
-
-      - name: Import certificate
-        working-directory: ${{ github.workspace }}
-        run: Import-PfxCertificate -FilePath ${{ steps.write_file.outputs.filePath }} -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString -String $env:APPX_CERTIFICATE_PASSWORD -Force -AsPlainText)
-
-      - name: Restore NuGet packages
-        working-directory: ${{ github.workspace }}
-        run: nuget restore ${{ env.SOLUTION_FILE_PATH }}
+          if (-not $cert) {
+            Write-Output "::warning title=Temporary signing certificate::Signed with a throwaway certificate because $problem."
+            $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature `
+              -FriendlyName 'ArchWSL CI' -CertStoreLocation $store `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          }
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
 
       - name: Build solution
-        working-directory: ${{ github.workspace }}
-        run: python build.py --target=build --config=${{ matrix.target }} --platform=${{ matrix.platform }}
+        run: python build.py --target=build --config=${{ matrix.target }} --platform=${{ matrix.platform }} --thumbprint=${{ steps.certificate.outputs.thumbprint }}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ArchWSL-Appx-${{ matrix.platform }}-${{ matrix.target }}
           path: AppPackages/ArchWSL-Appx/ArchWSL-Appx_*/ArchWSL-Appx_*.*
+          if-no-files-found: error

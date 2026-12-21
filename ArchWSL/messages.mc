@@ -89,3 +89,8 @@ Language=English
 Please enable the Virtual Machine Platform Windows feature and ensure virtualization is enabled in the BIOS.
 For information please visit https://aka.ms/enablevirtualization
 .
+
+MessageId=1015 SymbolicName=MSG_UPDATE_WSL
+Language=English
+Run "wsl --update" in PowerShell or Command Prompt, then start this app again.
+.

@@ -13,6 +13,9 @@
 #define ARG_RUN L"run"
 #define ARG_RUN_C L"-c"
 
+// "WSL 2 requires an update to its kernel component", which has no name in the SDK.
+#define WSL_E_KERNEL_UPDATE_REQUIRED ((HRESULT)0x800701BCL)
+
 // Helper class for calling WSL Functions:
 // https://msdn.microsoft.com/en-us/library/windows/desktop/mt826874(v=vs.85).aspx
 WslApiLoader g_wslApi(DistributionInfo::Name);
@@ -188,6 +191,10 @@ int wmain(int argc, wchar_t const *argv[])
         else
         {
             Helpers::PrintErrorMessage(hr);
+            if (hr == WSL_E_KERNEL_UPDATE_REQUIRED)
+            {
+                Helpers::PrintMessage(MSG_UPDATE_WSL);
+            }
         }
 
         if (arguments.empty())

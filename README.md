@@ -11,7 +11,7 @@
     <a href="https://github.com/VSWSL/Arch-WSL#readme"><strong>Explore the docs »</strong></a>
     <br />
     <br />
-    <a href="https://apps.microsoft.com/store/detail/arch-wsl/9NPCP8DRCHSN">Download</a>
+    <a href="https://apps.microsoft.com/detail/9MZNMNKSM73X">Download</a>
     ·
     <a href="https://github.com/VSWSL/Arch-WSL/issues">Report Bug</a>
     ·
@@ -43,7 +43,9 @@
 
 - Make sure WSL is enabled in you system - https://learn.microsoft.com/en-us/windows/wsl/install
 
-- You can install Arch WSL from [Microsoft Store](https://apps.microsoft.com/store/detail/arch-wsl/9NPCP8DRCHSN) ***OR*** if you don't want to use Microsoft Store then download the latest msix package from [Release Page](https://github.com/VSWSL/Arch-WSL/releases/latest)
+- Make sure WSL is up to date by running `wsl --update` in PowerShell. Arch needs WSL 2.5.1 or newer, because its systemd no longer starts on older versions
+
+- You can install Arch WSL, listed as Winch WSL, from the [Microsoft Store](https://apps.microsoft.com/detail/9MZNMNKSM73X) ***OR*** if you don't want to use Microsoft Store then download the latest msix package from [Release Page](https://github.com/VSWSL/Arch-WSL/releases/latest)
 
 ***Note*** - to install manually from the msix package you need to install the .cer file first to the "Trusted Root Certificate Store" of the "local machine"
 
@@ -55,16 +57,68 @@
 
 ## FAQ
 
-### [error] cannot open locale definition file `****': No such file or directory
+Some answers only apply to older installations, which are those made with a version before 1.4.0. Updating the app does not change an installation that already exists.
 
-Please just reinstall `glibc`, then everything will be ok!
-> This is because the docker image that is heavily stripped!
+### WSL 2 requires an update to its kernel component (0x800701bc)
+
+Run `wsl --update` in PowerShell, then start the app again.
+
+### pacman cannot update or install packages
+
+Older installations still list repositories that Arch has removed. Delete the `[community]` and `[testing]` sections from `/etc/pacman.conf`, including their `Include` lines.
+
+If pacman complains about signatures or keys instead, create a new keyring. This is also worth doing once on every older installation, because they were all set up with the same local key:
+
+```sh
+sudo rm -rf /etc/pacman.d/gnupg
+sudo pacman-key --init
+sudo pacman-key --populate archlinux
+sudo pacman -Sy archlinux-keyring && sudo pacman -Su
+```
+
+### Using another language, or "cannot open locale definition file"
+
+Remove the `#` in front of your language in `/etc/locale.gen`, for example `zh_CN.UTF-8 UTF-8`, then run:
+
+```sh
+sudo locale-gen
+sudo localectl set-locale LANG=zh_CN.UTF-8
+```
+
+On older installations run `sudo pacman -S glibc` first, because the files for other languages were left out. Windows Terminal shows Chinese text without further setup. Graphical apps also need a font, for example `sudo pacman -S noto-fonts-cjk`.
+
+### Graphical apps cannot open a display
+
+Run `wsl --update` in PowerShell, then `wsl --shutdown`, and start Arch again.
+
+### The network stops working after systemd-networkd starts
+
+WSL sets up the network itself, so systemd-networkd has to stay off:
+
+```sh
+sudo systemctl mask --now systemd-networkd.service systemd-networkd.socket
+```
+
+### service: command not found
+
+Arch uses systemd. Use `systemctl` instead, for example `sudo systemctl enable --now sshd`.
+
+### yay and paru do not use my proxy
+
+yay is a Go program, which `proxychains` cannot intercept. Set the proxy in the environment, and let `sudo` keep it for pacman:
+
+```sh
+export http_proxy=http://PROXY:PORT https_proxy=http://PROXY:PORT
+echo 'Defaults env_keep += "http_proxy https_proxy"' | sudo tee /etc/sudoers.d/proxy
+```
+
+`127.0.0.1` is Arch itself and not Windows, unless you use [mirrored networking](https://learn.microsoft.com/en-us/windows/wsl/networking#mirrored-mode-networking).
 
 ## Build
 
 ### Prerequisites
 
-- Visual Studio 2022
+- Visual Studio 2022 with the "Desktop development with C++" and "Universal Windows Platform development" workloads. Visual Studio 2026 does not work, because it lacks the v143 tools for UWP
 - Python
 
 ### Getting Started
@@ -78,9 +132,7 @@ Please just reinstall `glibc`, then everything will be ok!
   - Select "Choose Certificate"
   - Click the Configure Certificate drop-down and select Create test certificate.
 
-- Copy tar.gz containing your distro into the x64 folder at the root of the project and rename it to rootfs.tar.gz
-
-***Note*** - You can get the rootfs.tar.gz file from the releases page 
+- Download `rootfs.amd64.tar.gz` from the [rootfs releases](https://github.com/VSWSL/Arch-WSL-RootFS/releases/latest), copy it into the x64 folder at the root of the project and rename it to rootfs.tar.gz
 
 - Then open a terminal window in the root of the project and type in the command
 
