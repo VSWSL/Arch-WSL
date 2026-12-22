@@ -1,0 +1,40 @@
+name: Windows probe
+on:
+  push:
+    branches: [claude/windows-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 50912671850
+          github-token: ${{ github.token }}
+          name: ArchWSL-Appx-x64-release
+          path: app
+      - name: Probe
+        shell: pwsh
+        env:
+          WSL_UTF8: 1
+        run: |
+          function T($n, [scriptblock]$b) { Write-Output "=== $n"; $s=Get-Date; try { & $b 2>&1 | ForEach-Object { "$_" } } catch { "THROW $_" }; Write-Output "--- exit $LASTEXITCODE after $([int]((Get-Date)-$s).TotalSeconds)s" }
+          T 'files' { Get-ChildItem app -Recurse -File | ForEach-Object FullName }
+          T 'cert' { Import-Certificate -FilePath (Get-ChildItem app -Recurse -Filter *.cer)[0].FullName -CertStoreLocation Cert:\LocalMachine\TrustedPeople }
+          T 'install' { Add-AppxPackage -Path (Get-ChildItem app -Recurse -Filter *.msixbundle)[0].FullName }
+          T 'pkg' { Get-AppxPackage *ArchWSL* | Format-List Name,Version,Status,InstallLocation | Out-String }
+          T 'alias' { Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WindowsApps" | ForEach-Object Name }
+          $exe = "$env:LOCALAPPDATA\Microsoft\WindowsApps\arch.exe"
+          T 'help' { & $exe help }
+          T 'install root' { & $exe install --root }
+          T 'list' { wsl -l -v }
+          T 'run' { & $exe run cat /etc/os-release }
+          T 'resolv' { & $exe run "ls -l /etc/resolv.conf; getent hosts github.com" }
+          T 'unregister' { wsl --unregister Arch }
+          T 'install user' { "tester`nTr0ub4dor-and-3`nTr0ub4dor-and-3`n" | & $exe install }
+          T 'whoami' { & $exe run id }
+          exit 0
