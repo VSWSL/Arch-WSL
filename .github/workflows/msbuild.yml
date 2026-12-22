@@ -91,3 +91,21 @@ jobs:
           name: ArchWSL-Appx-${{ matrix.platform }}-${{ matrix.target }}
           path: AppPackages/ArchWSL-Appx/ArchWSL-Appx_*/ArchWSL-Appx_*.*
           if-no-files-found: error
+
+  test:
+    name: Test in WSL
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: ArchWSL-Appx-x64-release
+          path: package
+
+      - name: Test launcher
+        shell: pwsh
+        run: test/launcher.ps1 package
